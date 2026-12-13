@@ -1,62 +1,35 @@
-cmake_minimum_required(VERSION 3.5)
-project(torchtest)
+cmake_minimum_required(VERSION 3.16)
+project(ElasticAveragingSGD LANGUAGES CXX)
 
-set(CMAKE_PREFIX_PATH "/usr/local/libtorch")
-
+list(APPEND CMAKE_PREFIX_PATH "/usr/local/libtorch")
 find_package(Torch REQUIRED)
-find_package(MPI REQUIRED)
+find_package(MPI REQUIRED COMPONENTS CXX)
+separate_arguments(torch_flags NATIVE_COMMAND "${TORCH_CXX_FLAGS}")
 
-include_directories(SYSTEM ${MPI_C_INCLUDE_PATH} ${MPI_CXX_INCLUDE_PATH})
+add_library(training STATIC elastic.cpp experiment.cpp ConvNet.cpp cifar10.cpp training.cpp)
+target_include_directories(training PUBLIC ../include)
+target_compile_features(training PUBLIC cxx_std_17)
+target_compile_options(training PUBLIC ${torch_flags})
+target_link_libraries(training PUBLIC ${TORCH_LIBRARIES} MPI::MPI_CXX)
 
-set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${TORCH_CXX_FLAGS}")
-set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_SOURCE_DIR})
+foreach(dataset mnist cifar)
+  foreach(method msgd easgd eamsgd)
+    set(program ${method}_${dataset})
+    add_executable(${program} main.cpp)
+    target_compile_definitions(${program} PRIVATE METHOD=${method} DATASET=${dataset})
+    target_link_libraries(${program} PRIVATE training)
+    set_target_properties(${program} PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+  endforeach()
+endforeach()
 
-#
-# MNIST
-#
-
-# MSGD
-add_executable(msgd_mnist msgd.cpp convnet.cpp)
-target_link_libraries(msgd_mnist ${TORCH_LIBRARIES} ${MPI_LIBRARIES})
-set_property(TARGET msgd_mnist PROPERTY CXX_STANDARD 17)
-
-# EAMSGD
-add_executable(eamsgd_mnist eamsgd.cpp convnet.cpp)
-target_link_libraries(eamsgd_mnist ${TORCH_LIBRARIES} ${MPI_LIBRARIES})
-set_property(TARGET eamsgd_mnist PROPERTY CXX_STANDARD 17)
-
-# EASGD
-add_executable(easgd_mnist easgd.cpp convnet.cpp)
-target_link_libraries(easgd_mnist ${TORCH_LIBRARIES} ${MPI_LIBRARIES})
-set_property(TARGET easgd_mnist PROPERTY CXX_STANDARD 17)
-
-#
-# CIFAR-10
-#
-# MSGD
-add_executable(msgd_cifar msgd_cifar.cpp convnet_cifar.cpp cifar10.cpp)
-target_link_libraries(msgd_cifar ${TORCH_LIBRARIES} ${MPI_LIBRARIES})
-set_property(TARGET msgd_cifar PROPERTY CXX_STANDARD 17)
-
-# EAMSGD
-add_executable(eamsgd_cifar eamsgd_cifar.cpp convnet_cifar.cpp cifar10.cpp)
-target_link_libraries(eamsgd_cifar ${TORCH_LIBRARIES} ${MPI_LIBRARIES})
-set_property(TARGET eamsgd_cifar PROPERTY CXX_STANDARD 17)
-
-# EASGD
-add_executable(easgd_cifar easgd_cifar.cpp convnet_cifar.cpp cifar10.cpp)
-target_link_libraries(easgd_cifar ${TORCH_LIBRARIES} ${MPI_LIBRARIES})
-set_property(TARGET easgd_cifar PROPERTY CXX_STANDARD 17)
-
-set(CMAKE_CXX_STANDARD 17)
-set(CMAKE_CXX_STANDARD_REQUIRED_ON)
-
-if(MPI_COMPILE_FLAGS)
-  set_target_properties(main PROPERTIES
-    COMPILE_FLAGS "${MPI_COMPILE_FLAGS}")
-endif()
-
-if(MPI_LINK_FLAGS)
-  set_target_properties(main PROPERTIES
-    LINK_FLAGS "${MPI_LINK_FLAGS}")
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(training_test ../tests/training_test.cpp)
+  target_link_libraries(training_test PRIVATE training)
+  add_test(NAME training COMMAND training_test)
+  add_test(NAME exchange COMMAND ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2
+           ${MPIEXEC_PREFLAGS} $<TARGET_FILE:training_test> ${MPIEXEC_POSTFLAGS} exchange)
+  set_tests_properties(exchange PROPERTIES TIMEOUT 60)
+  add_test(NAME invalid_tau COMMAND easgd_mnist 0 0.25)
+  set_tests_properties(invalid_tau PROPERTIES WILL_FAIL TRUE)
 endif()

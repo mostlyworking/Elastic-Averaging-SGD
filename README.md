@@ -1,86 +1,60 @@
-____
-____
-# Evaluation of the Elastic Averaging Stochastic Gradient Descent algorithm #
-____
-____
-#### Final project in the course SF2568 - Parallel Computations For Large-Scale Problems at KTH #####
-*Code written By **Dan Vicente** (*danvi@kth.se*) and **Erik Lindé** (*elinde2@kth.se*) during the spring of 2024, except for the code for parsing the `CIFAR-10` dataset as a torch data object which was written by Lei Mao (https://github.com/leimao) in 2021 and modified by us in 2024.*
-____
+# Elastic Averaging SGD
 
-This repository contains all the scripts used in our project in SF2568 at KTH. To get all the scripts and classes to your system, we recommend that you simply clone this repository into a suitable directory on your system. Full instructions for dependancies of this project follow.
+This project compares momentum SGD (MSGD), elastic averaging SGD (EASGD), and elastic averaging momentum SGD (EAMSGD) on MNIST and CIFAR-10. It uses LibTorch for CPU training and MPI for communication between processes.
 
-EASGD is a parallel algorithm for training Neural Networks and acts as a parallel alternative to regular SGD or momentum methods like MSGD, ADAM etc. For the paper describing the idea, algorithm etc. we refer to [1]. 
+Dan Vicente and Erik Lindé wrote the original project for KTH course SF2568 in spring 2024. The CIFAR-10 reader is adapted from [Lei Mao’s implementation](https://github.com/leimao/LibTorch-ResNet-CIFAR). The algorithms are based on [Deep Learning with Elastic Averaging SGD](https://arxiv.org/abs/1412.6651).
 
-We have evaluated the performance of both the EASGD and EAMGSD algorithms introduced in [1] using CPUs communicating using the $\texttt{MPI}$ framework. We consider Convolutional Neural Networks for evaluating the algorithms and build them using $\texttt{PyTorch}$. To efficiently make use of $\texttt{MPI}$ we use $\texttt{Libtorch}$, the $\texttt{C++}$ API of $\texttt{PyTorch}$.
-____
+## Build and test
 
-#### **STEP 1: MPI** ####
-To download openMPI follow the link, download $\texttt{openMPI}$ for your system configurations.
-https://www.open-mpi.org/software/ompi/v2.0/
+Install CMake 3.16 or later, a C++17 compiler, MPI with C++ support, and LibTorch. From the repository root, run
 
-After download has been made, you unzip/untar to a folder openmpi-2.0.x/ and run
-
-```
-> cd openmpi-2.0.x/
-> ./configure --prefix=$HOME/your/path/here
-> make all
-> make install
-> $HOME/your/path/here/mpirun --version
- mpirun (Open MPI) 2.0.x
- Report bugs to http://www.open-mpi.org/community/help/
+```bash
+cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/usr/local/libtorch
+cmake --build build --parallel
+(cd build && ctest --output-on-failure)
 ```
 
-____
-#### **STEP 2: LIBTORCH** ####
-To install Libtorch, follow the link and download the appropriate build for your system configurations. https://pytorch.org/
+Change the prefix to match your LibTorch installation. Tests use synthetic inputs and launch two local MPI processes. They require no downloaded datasets.
 
-**NOTE:** we are using Mac (with M1) and thus the default C++/Java build for $\texttt{arm64}$. This version does not support ROCm and CUDA at the time of writing this documentation. We build Libtorch in `/usr/local/libtorch`, but you may specify the exact path in `/src/CMakeLists.txt`.
+## Train
 
-The datasets we have used are $\texttt{MNIST}$ and $\texttt{CIFAR10}$. To make our scripts work, download the datasets into `../dataset/mnist` and `../dataset/cifar-10-batches-bin` from the following links,
+The repository includes MNIST. For CIFAR-10, extract the [binary distribution](https://www.cs.toronto.edu/~kriz/cifar.html) into `dataset/cifar-10-batches-bin/` so it contains `data_batch_1.bin` through `data_batch_5.bin` and `test_batch.bin`.
 
-$\texttt{MNIST}:$ https://github.com/cvdfoundation/mnist?tab=readme-ov-file
+Run from `src/` so relative dataset and result paths resolve correctly. Replace the `_mnist` suffix with `_cifar` for CIFAR-10.
 
-$\texttt{CIFAR-10}:$ https://www.cs.toronto.edu/~kriz/cifar.html
-____
-#### **STEP 3: TRAIN THE CNN** ####
-We use CMake to build/compile the scripts. At the moment of writing this documentation, $\texttt{libtorch}$ requires compilers with support for $\texttt{C++}17$. To build everything according to `../src/CMakeLists.txt`, run
-
-```
-> cd build
-> cmake ../src
-> cmake --build . --config Release
-> cd ..
-```
-If everything is setup correctly, you should have executables for running the MSGD (sequential) script,  EASGD and EAMSGD (parallel) scripts for both the $\texttt{MNIST}$ and $\texttt{CIFAR-10}$ datasets. To run the training with EAMSGD, we specify the parameters in the command-line arguments in the following order $\tau$, $\beta$, $\delta$. We are using the learning rate $0.01$ for every run, but you can change this hyperparameter manually in the corresponding script.
-
-**EXAMPLE:** Training the CNN on the  $\texttt{CIFAR-10}$ dataset using the EAMSGD training routine with 8 workers (and one root/center node) and the hyperparameters $\tau = 4$, $\alpha = 0.125$ and $\delta = 0.9$ is done by running
-
-```
-> cd src 
-> mpiexec -n 9 ./eamsgd_cifar 4 0.125 0.9
-```
-**EXAMPLE:** Training the CNN on the $\texttt{MNIST}$ dataset using the EAMSGD training routine with 4 workers (and one root/center node) and the hyperparameters $\tau = 2$, $\alpha = 0.25$ and $\delta = 0.9$ is done by running
-
-```
-> cd src 
-> mpiexec -n 5 ./eamsgd_mnist 2 0.25 0.9
-```
- **EXAMPLE:** Training the CNN using MSGD on $\texttt{CIFAR-10}$ with $\delta = 0.9$ is done by running
-```
-> cd src
-> ./msgd_cifar 0.9
+```bash
+cd src
+./msgd_mnist 0.9
+mpiexec -n 5 ./easgd_mnist 4 0.25
+mpiexec -n 5 ./eamsgd_mnist 2 0.25 0.9
 ```
 
-There are some predefined experiment setups contained in bash-scripts (e.g `../src/experiments.sh`, `../src/experiment_easgd.sh` etc.)
+| Method | Arguments in order | Processes |
+| --- | --- | --- |
+| MSGD | delta | One |
+| EASGD | tau, alpha | One center plus one or more workers |
+| EAMSGD | tau, alpha, delta | One center plus one or more workers |
 
-**EXAMPLE:** Running EAMSGD and MSGD training for many different values of the hyperparameters. (Generating most of the figures in the report)
+- **tau** is the number of batches between exchanges, starting at batch zero.
+- **alpha** is the fraction of the distance each process moves toward its peer during an exchange.
+- **delta** is the momentum coefficient. Zero disables momentum.
 
-```
-> cd src 
-> sh ./experiments.sh
-```
+Each worker computes gradients at its current weights. On exchange steps, rank zero exchanges parameters with workers in rank order. Workers then apply the local optimizer step. EAMSGD uses LibTorch momentum buffers so the elastic correction stays separate from gradient history. This corrects the former temporary tensor assignments and may change results compared with archived runs.
 
- **WARNING:** This bash-job can take several days to finish depending on the grid size.
+The learning rate is 0.01. MNIST runs for 10 epochs and CIFAR-10 for 15. Batch size is 1000 except for MNIST EASGD, which uses 100.
 
-## References
-<a id="1">[1] Sixing Zhang, Anna Choromanska, Yann LeCun, Deep learning with Elastic Averaging SGD, https://arxiv.org/abs/1412.6651 </a> 
+## Results and experiments
+
+Each run **appends** CSV rows to `results/<dataset>/<method>/`, including existing files for matching settings. Duration is cumulative milliseconds. EAMSGD workers also record cumulative communication time in seconds. Rank zero records test metrics.
+
+The Bash scripts in `src/experiment*.sh` run MNIST parameter sweeps. Review the process counts and grid before running them. A full sweep can take days.
+
+## Code layout
+
+- `src/main.cpp` handles startup, MPI lifetime, and failures.
+- `src/experiment.cpp` parses arguments and preserves the historical filenames and CSV headers.
+- `src/training.cpp` contains data preparation, training, and evaluation.
+- `src/elastic.cpp` handles optimizer steps and MPI parameter exchange.
+- `src/ConvNet.cpp` defines the shared CNN. Input dimensions determine the first linear layer’s size.
+- `src/cifar10.cpp` reads binary CIFAR-10 records.
+- `tests/training_test.cpp` checks the data reader, models, result naming, and MPI updates.

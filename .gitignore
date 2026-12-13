@@ -17,3 +17,10 @@ install_manifest.txt
 compile_commands.json
 CTestTestfile.cmake
 _deps
+/build/
+/src/msgd_mnist
+/src/easgd_mnist
+/src/eamsgd_mnist
+/src/msgd_cifar
+/src/easgd_cifar
+/src/eamsgd_cifar

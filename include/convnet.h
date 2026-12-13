@@ -1,9 +1,12 @@
+#pragma once
+
 #include <torch/torch.h>
-#include <iostream>
+
 
 class ConvNetImpl : public torch::nn::Module {
 public:
-  explicit ConvNetImpl(int64_t num_classes = 10, int64_t num_channels = 1);
+  explicit ConvNetImpl(int64_t num_classes = 10, int64_t num_channels = 1,
+                       int64_t image_size = 28);
   torch::Tensor forward(torch::Tensor x);
 
 private:
